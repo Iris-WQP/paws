@@ -112,7 +112,7 @@ module WASM_TOP(
     wire [`pop_num_max*`st_width-1:0] pop_window;
 
     //control stack
-    wire control_stack_left_one;   //judge if the module is about to finish
+    wire control_stack_left_one, root_function_active;
     wire function_call; //instruction is call, jump, call stack push
     wire end_instr; 
     wire true_end; //a function is finished, jump back, call stack pop
@@ -418,9 +418,9 @@ reg [(`instr_log2_bram_depth-1):0] read_pointer_e;
         .else_instr(else_instr)
     );
 
-
 /*------------------------------------ E stage -----------------------------*/
-    assign flush = quasi_jump_en_v | (read_control_endjump&end_instr_e);
+    // Explicit return selects the current function frame, even inside a block.
+    assign flush = quasi_jump_en_v | (read_control_endjump & end_instr_e) | return_instr_v;
     assign jump_en_final = jump_en | flush;
     assign jump_addr_final = jump_en? jump_addr : (quasi_jump_en_v? jump_addr_e:return_addr_tag);
     always@(posedge i_clk or negedge i_rst_n)begin
@@ -501,7 +501,7 @@ reg [(`instr_log2_bram_depth-1):0] read_pointer_e;
         end
     end
 
-    assign control_stack_end = control_stack_left_one & end_instr_e;
+    assign control_stack_end = (control_stack_left_one & end_instr_e) | (root_function_active & return_instr_v);
     assign unreachable_instr_v = unreachable_instr_e & block_valid;
     assign instr_finish = unreachable_instr_v | control_stack_end;
     assign int_multi_cycle_vld = (~alu_fpu_select_e) & ((ALUControl_e == 5'b10101) |
@@ -523,7 +523,7 @@ reg [(`instr_log2_bram_depth-1):0] read_pointer_e;
                         1'b0;
     assign pop_num_v = (block_valid & ((~multi_cycle_vld) | exec_result_vld)) ? pop_num_e : 4'b0;
     assign function_call_v = function_call_e & block_valid & ((~multi_cycle_vld) | exec_result_vld);
-    assign return_instr_v = return_instr_e & block_valid & ((~multi_cycle_vld) | exec_result_vld);
+    assign return_instr_v = return_instr_e & block_valid & shift_vld;
     assign global_set_v = global_set_e & block_valid & ((~multi_cycle_vld) | exec_result_vld);
     assign global_get_v = global_get_e & block_valid & ((~multi_cycle_vld) | exec_result_vld);
     assign br_table_instr_v = br_table_instr_e & block_valid & ((~multi_cycle_vld) | exec_result_vld);
@@ -642,9 +642,9 @@ reg [(`instr_log2_bram_depth-1):0] read_pointer_e;
         .function_stack_tag(function_stack_tag),
         .push_data(control_stack_push_data),
         .top_data(control_stack_top_data),
-        .control_stack_left_one(control_stack_left_one)
+        .control_stack_left_one(control_stack_left_one),
+        .root_function_active(root_function_active)
     );
-
     OperandStack u_operand_stack (
         .clk(i_clk),
         .rst_n(i_rst_n),

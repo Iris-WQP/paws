@@ -12,13 +12,14 @@ module factorial_fpga_tb;
     wire ready;
     wire [1:0] state;
     wire [2:0] error;
+    reg debug_pause = 0;
     WASM_TOP dut (
         .i_clk(clk), .i_rst_n(reset_n), .o_ERROR(error), .o_work_state(state),
         .i_instr_mem_wr_vld(write_valid), .o_instr_mem_wr_rdy(ready),
         .i_instr_mem_wr_addr(write_addr), .i_instr_mem_wr_data(write_data),
         .i_instr_mem_wr_finish(upload_done), .i_line_mem_rd_rdy(read_enable),
         .i_line_mem_rd_addr(read_addr), .o_line_mem_rd_data(read_data),
-        .i_scl(1'b1), .i_sda(1'b1), .o_sda(), .i_debug_ena(1'b0)
+        .i_scl(1'b1), .i_sda(1'b1), .o_sda(), .i_debug_ena(debug_pause)
     );
 
     reg [7:0] image [0:1023];
@@ -30,6 +31,42 @@ module factorial_fpga_tb;
     reg probe, decoded_target = 0;
     reg [2:0] working_errors = 0;
     integer unreachable_pc = -1;
+    reg check_returns;
+    integer expected_returns, executed_returns = 0;
+    reg [63:0] expected_value;
+
+    reg pause_checked = 0;
+    reg [17:0] paused_fetch_pc, paused_exec_pc;
+    reg [6:0] paused_control_depth, paused_operand_depth;
+
+    always @(posedge clk)
+        if (reset_n && dut.shift_vld && dut.return_instr_v)
+            executed_returns = executed_returns + 1;
+
+    // Pause before the commit edge for the first active explicit return.
+    initial if ($test$plusargs("PAUSE_AT_RETURN")) begin
+        @(posedge upload_done);
+        wait (dut.return_instr_e && dut.block_valid && state == 2'b01);
+        @(negedge clk);
+        debug_pause = 1;
+        #1;
+        paused_fetch_pc = dut.read_pointer;
+        paused_exec_pc = dut.read_pointer_e;
+        paused_control_depth = dut.u_control_stack.top_pointer;
+        paused_operand_depth = dut.u_operand_stack.top_pointer;
+        repeat (3) begin
+            @(posedge clk);
+            #1;
+            if (state !== 2'b01 || dut.return_instr_e !== 1'b1 || dut.return_instr_v !== 1'b0 ||
+                dut.read_pointer !== paused_fetch_pc || dut.read_pointer_e !== paused_exec_pc ||
+                dut.u_control_stack.top_pointer !== paused_control_depth ||
+                dut.u_operand_stack.top_pointer !== paused_operand_depth)
+                $fatal(1, "Return advanced or was lost during debug pause");
+        end
+        @(negedge clk);
+        debug_pause = 0;
+        pause_checked = 1;
+    end
 
     task automatic read_global(input integer index, output reg [63:0] value);
         begin
@@ -43,6 +80,9 @@ module factorial_fpga_tb;
 
     initial begin
         probe = $value$plusargs("PROBE_OP=%h", target_opcode);
+        check_returns = $value$plusargs("RETURN_COUNT=%d", expected_returns);
+        if (check_returns && !$value$plusargs("EXPECTED64=%h", expected_value))
+            $fatal(1, "Return check requires EXPECTED64");
         if (!$value$plusargs("IMAGE=%s", filename) ||
             !$value$plusargs("BYTES=%d", bytes) ||
             !$value$plusargs("RESULT_GLOBAL=%d", result_global))
@@ -70,6 +110,26 @@ module factorial_fpga_tb;
         for (cycles = 0; cycles < 4000; cycles = cycles+1) begin
             @(negedge clk);
             if (state === 2'b11) begin
+                if (check_returns) begin
+                    if ($test$plusargs("PAUSE_AT_RETURN") && !pause_checked)
+                        $fatal(1, "Module finished before paused return resumed");
+                    if (working_errors !== 0 || error !== 0 || unreachable_pc != -1)
+                        $fatal(1, "Return raised a guest error or executed unreachable");
+                    if (dut.u_control_stack.top_pointer !== 0 ||
+                        dut.u_control_stack.function_pointer_list_pointer !== 0 ||
+                        dut.u_operand_stack.top_pointer !== 0)
+                        $fatal(1, "Unbalanced stacks at module completion: control=%0d function=%0d operand=%0d",
+                               dut.u_control_stack.top_pointer, dut.u_control_stack.function_pointer_list_pointer,
+                               dut.u_operand_stack.top_pointer);
+                    read_global(result_global, result);
+                    read_global(result_global+1, marker);
+                    if (result !== expected_value || marker !== 64'h5a17 ||
+                        executed_returns != expected_returns)
+                        $fatal(1, "Expected result=%h returns=%0d; got result=%h marker=%h returns=%0d",
+                               expected_value, expected_returns, result, marker, executed_returns);
+                    $display("PASS result=%h returns=%0d working_cycles=%0d", result, executed_returns, cycles);
+                    $finish;
+                end
                 if (probe) begin
                     $write("OBS finish decode=%b working=%b finish=%b unreachable_pc=%0d cycles=%0d ",
                            decoded_target, working_errors, error, unreachable_pc, cycles);

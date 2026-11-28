@@ -50,12 +50,14 @@ node fpga/check-integers.mjs
 node fpga/check-floats.mjs
 ```
 
-For the V1 comparisons, install the Python reference runtime in a virtual environment. These commands reproduce the recorded RTL observations, including known differences from the reference.
+The V2 return and unsigned-comparison suites and the V1 comparisons use the Python reference runtime. Install it in a virtual environment. These commands reproduce the recorded RTL observations, including known differences from the reference.
 
 ```sh
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -r software/requirements.txt
+python fpga-demo/check_returns.py
+python fpga-demo/check_unsigned_ge.py
 make build/factorial.vvp
 python evidence/check_integer_vectors.py
 python evidence/v1-probes/check_reference.py --rtl build/factorial.vvp

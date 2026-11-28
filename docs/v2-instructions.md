@@ -2,14 +2,14 @@
 
 The original design worksheet records **99 instructions** for the three-stage FPGA design. It gives a total without naming the individual opcodes. The latest recoverable FPGA working tree recognizes **144 distinct standard opcode bytes**: 142 appear in decoder cases and two, `unreachable` and `else`, have separate control signals. Its configuration has a 64-bit datapath, an eleven-byte fetch window, 64 operand-stack entries and 32 control frames. The manuscript's historical configuration specifies 128 control frames.
 
-This inventory follows the RTL selected by the archived `iverilog_dsp` target. Its top includes the decoder, fetch controller, iterative integer ALU and stacks from the adjacent three-stage directory. The table describes that combination. The separate DSP-oriented multiplier is also tested in the [datapath checks](../fpga/README.md).
+This inventory follows the RTL selected by the archived `iverilog_dsp` target. Its top includes the decoder, fetch controller, iterative integer ALU and stacks from the adjacent three-stage directory. The table describes that configuration with the explicit-return and unsigned greater-or-equal corrections in this artifact. The separate DSP-oriented multiplier is also tested in the [datapath checks](../fpga/README.md).
 
 ## How to read the table
 
-- **Integer datapath** gives the number of matches to a WebAssembly reference on eight input vectors per opcode. Of 54 integer opcodes, 52 matched on all eight vectors. Both unsigned greater-or-equal opcodes matched on three, giving 422/432 overall.
+- **Integer datapath** gives the number of matches to a WebAssembly reference on eight input vectors per opcode. All 54 integer opcodes match on all eight vectors (432/432) on each ALU configuration. The [full-core comparison tests](../fpga-demo/check_unsigned_ge.py) also exercise both corrected unsigned greater-or-equal opcodes through the module loader and result port.
 - **Limited** identifies an observed implementation restriction. **Decode only** marks a decoded memory instruction whose transfer enable stays low. **Placeholder** identifies a missing operation or a fixed result.
 - **FPU** observations use six inputs per opcode and the result port that feeds the core. The test seeds that port before each operation, so retained results can be identified. See the [floating-point probes](../fpga/check-floats.mjs) and [test configuration](../fpga/README.md).
-- **Full-core** gives matches to Wasmtime for complete modules loaded through the processor interface. Twenty-four of 28 directed tests matched. They cover 25 opcode rows, including explicit traps, branches, calls, locals, globals and aligned memory transfers. The [probe runner](../fpga-demo/probes.py) replays the modules and checks the [recorded outcomes](../fpga-demo/probe-results.csv).
+- **Full-core** gives matches to Wasmtime for complete modules loaded through the processor interface. Twenty-five of 28 directed tests matched after the explicit-return fix. They cover 25 opcode rows, including explicit traps, branches, calls, locals, globals and aligned memory transfers. The [probe runner](../fpga-demo/probes.py) replays the modules and checks the [recorded outcomes](../fpga-demo/probe-results.csv).
 - The [recursive factorial demo](../fpga-demo/README.md) exercises direct calls, locals, globals, control flow and integer arithmetic. Its rewritten module also exercises aligned i32 loads and stores. The [fetch-controller probes](../fpga/test/fetch_tb.v) check memory enables for all 256 input bytes and instruction lengths for four constants.
 
 Each opcode links to its decoder logic. Other relevant sources are the [direct-call target](../fpga/integration/CtrlUnit.v#L225), [memory enables](../fpga/integration/CtrlUnit.v#L107), [word-address wiring](../fpga/integration/WASM_TOP.v#L674), [immediate fetch](../fpga/integration/CtrlUnit.v#L189) and [FPU](../fpga/integration/FPU.v). Names and bytes follow the [WebAssembly Core 1.0 binary format](https://www.w3.org/TR/2019/REC-wasm-core-1-20191205/#binary-instr).
@@ -28,7 +28,7 @@ Each opcode links to its decoder logic. Other relevant sources are the [direct-c
 | [`0x0C`](../fpga/rtl/Decoder.v#L117) | `br` | Full-core 1/1 | — |
 | [`0x0D`](../fpga/rtl/Decoder.v#L124) | `br_if` | Full-core 2/2 | — |
 | [`0x0E`](../fpga/rtl/Decoder.v#L131) | `br_table` | Full-core 1/2 | Default target passed. Selector 0 returned 11 instead of 17. |
-| [`0x0F`](../fpga/rtl/Decoder.v#L138) | `return` | Full-core 0/1 | An explicit return from a helper ended execution before the caller wrote 18 or set the marker. |
+| [`0x0F`](../fpga/rtl/Decoder.v#L138) | `return` | Full-core 7/7 modules | The archived helper stopped early. The corrected caller receives 18 and writes its marker. The [return suite](../fpga-demo/check_returns.py) also checks unwinding nested blocks, void and 64-bit results, recursion, a skipped return and start-function exit. |
 | [`0x10`](../fpga/rtl/Decoder.v#L145) | `call` | Full-core 1/1 | Recursive direct call exercised by factorial. The target lookup uses one index byte. |
 
 ## Parametric instructions
@@ -101,7 +101,7 @@ Each opcode links to its decoder logic. Other relevant sources are the [direct-c
 | [`0x4C`](../fpga/rtl/Decoder.v#L306) | `i32.le_s` | Integer datapath 8/8 | — |
 | [`0x4D`](../fpga/rtl/Decoder.v#L313) | `i32.le_u` | Integer datapath 8/8 | — |
 | [`0x4E`](../fpga/rtl/Decoder.v#L320) | `i32.ge_s` | Integer datapath 8/8 | — |
-| [`0x4F`](../fpga/rtl/Decoder.v#L327) | `i32.ge_u` | Integer datapath **3/8** | Unsigned comparison selects signed less-than. |
+| [`0x4F`](../fpga/rtl/Decoder.v#L327) | `i32.ge_u` | Integer datapath 8/8 | Also matched Wasmtime on 8/8 full-core unsigned comparisons, including equality and operands on opposite sides of the sign bit. |
 | [`0x50`](../fpga/rtl/Decoder.v#L334) | `i64.eqz` | Integer datapath 8/8 | — |
 | [`0x51`](../fpga/rtl/Decoder.v#L341) | `i64.eq` | Integer datapath 8/8 | — |
 | [`0x52`](../fpga/rtl/Decoder.v#L348) | `i64.ne` | Integer datapath 8/8 | — |
@@ -112,7 +112,7 @@ Each opcode links to its decoder logic. Other relevant sources are the [direct-c
 | [`0x57`](../fpga/rtl/Decoder.v#L383) | `i64.le_s` | Integer datapath 8/8 | — |
 | [`0x58`](../fpga/rtl/Decoder.v#L390) | `i64.le_u` | Integer datapath 8/8 | — |
 | [`0x59`](../fpga/rtl/Decoder.v#L397) | `i64.ge_s` | Integer datapath 8/8 | — |
-| [`0x5A`](../fpga/rtl/Decoder.v#L404) | `i64.ge_u` | Integer datapath **3/8** | Unsigned comparison selects signed less-than. |
+| [`0x5A`](../fpga/rtl/Decoder.v#L404) | `i64.ge_u` | Integer datapath 8/8 | Also matched Wasmtime on 8/8 full-core unsigned comparisons, including equality and operands on opposite sides of the sign bit. |
 
 ## Floating-point comparisons
 

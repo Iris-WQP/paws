@@ -328,7 +328,7 @@ module Decoder(
                                         pop_num = 4'd2;
                                         push_num = 1'b1;
                                         push_select = 2'b00; //ALU
-                                        ALUControl = 5'b01011;      
+                                        ALUControl = 5'b01010;      
                                         length_mode = 1'b0;                                  
                                     end    
                                     8'h50:begin //i64.eqz
@@ -405,7 +405,7 @@ module Decoder(
                                         pop_num = 4'd2;
                                         push_num = 1'b1;
                                         push_select = 2'b00; //ALU
-                                        ALUControl = 5'b01011;    
+                                        ALUControl = 5'b01010;    
                                         length_mode = 1'b1;  
                                         alu_fpu_select = 1'b0;                              
                                     end    

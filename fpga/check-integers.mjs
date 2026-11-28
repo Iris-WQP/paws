@@ -71,8 +71,7 @@ function checkDatapath(variant, directory, vectors, input) {
     let matches = 0;
     for (const [name, r] of counts) {
         console.log(name, r.pass, 'matched,', r.fail, 'mismatched');
-        const expectedFailures = ['i32.ge_u', 'i64.ge_u'].includes(name) ? 5 : 0;
-        if (r.fail !== expectedFailures) throw Error('Changed outcome for ' + name);
+        if (r.fail) throw Error(variant + ': incorrect result for ' + name);
         matches += r.pass;
     }
     console.log('Multiply clocks from start capture to result-valid:',

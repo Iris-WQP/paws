@@ -14,7 +14,8 @@ module ControlStack(
         output control_stack_left_one,
 
         input function_call,
-        output [`st_log2_depth-1:0] function_stack_tag
+        output [`st_log2_depth-1:0] function_stack_tag,
+        output root_function_active
     );
 
     reg [`log_call_stack_depth:0] top_pointer;
@@ -52,6 +53,8 @@ module ControlStack(
     wire function_return;
     reg [`log_call_stack_depth:0] function_pointer_list[(`func_num_max-1):0];
     reg [`log_pa_re_num_max-1:0] function_pointer_list_pointer;
+    // Block and loop records may still sit above the start function's frame.
+    assign root_function_active = (function_pointer_list_pointer == 'd1);
     assign function_return = pop & (control_stack[top_after_pop][26:25] == 2'b01)|retu; //|return_instr;
     assign top_function_pointer = function_pointer_list[function_pointer_list_pointer-'d1];
 
