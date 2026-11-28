@@ -30,6 +30,10 @@ The checked-in [WAT and byte images](examples/factorial/) correspond to the orig
 
 The [V1 simulation core](rtl/v1/) uses the final 32-bit control and datapath RTL. The simulation top omits the unused serial-debug and disconnected matrix peripheral logic and uses [behavioral SRAM](rtl/sim/sram.v). The two stack peaks above come from observing the RTL pointers during simulation.
 
+## Run the V1 post-tapeout corrections
+
+The [revised V1 simulation](docs/v1-post-tapeout.md) corrects explicit `return` and `i32.ge_u`. To build it and run both suites, install the Python package in [requirements.txt](software/requirements.txt), then run `make check-v1-corrected`. The archived build remains available through `make demo`.
+
 ## Run recursive factorial on V2
 
 With Icarus Verilog and Python 3 installed, run both images on the three-stage FPGA integer execution path:
